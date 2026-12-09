@@ -187,11 +187,11 @@ pub fn draw(ctx: &egui::Context, state: &mut UiState, view: impl FnOnce() -> Man
 
 /// [`draw`], with pixels for `image` and `tiles` widgets. `images` gets a plugin id and returns
 /// that plugin's [`ImageSource`], so one plugin never draws another's images.
-pub fn draw_with_images(
+pub fn draw_with_images<'a>(
     ctx: &egui::Context,
     state: &mut UiState,
     view: impl FnOnce() -> ManagerView,
-    images: &dyn Fn(&str) -> Option<&dyn ImageSource>,
+    images: &dyn Fn(&str) -> Option<&'a dyn ImageSource>,
 ) -> Vec<Act> {
     let mut acts = Vec::new();
     prompt_window(state, ctx, &mut acts);
@@ -360,7 +360,7 @@ fn plugin_row(state: &mut UiState, ui: &mut egui::Ui, app: &str, row: &PluginRow
     });
 }
 
-fn panel_windows(state: &mut UiState, ctx: &egui::Context, acts: &mut Vec<Act>, images: &dyn Fn(&str) -> Option<&dyn ImageSource>) {
+fn panel_windows<'a>(state: &mut UiState, ctx: &egui::Context, acts: &mut Vec<Act>, images: &dyn Fn(&str) -> Option<&'a dyn ImageSource>) {
     for ((plugin, contribution), window) in &mut state.panels {
         let mut open = true;
         let mut events: Vec<UiEvent> = Vec::new();
