@@ -95,6 +95,12 @@ impl Services for Spy {
     ) -> Result<Value, LinkFailure> {
         self.inner.link_call(owner, app, method, params, cancel)
     }
+    fn service_request(&self, owner: &Owner, request: ServiceRequest) -> Result<ServiceTicket, ServiceFailure> {
+        self.inner.service_request(owner, request)
+    }
+    fn service_list(&self, owner: &Owner) -> Vec<ServiceInfo> {
+        self.inner.service_list(owner)
+    }
     fn lend_session(&self, session: &mut dyn std::any::Any, run: &mut dyn FnMut()) {
         self.inner.lend_session(session, run);
     }

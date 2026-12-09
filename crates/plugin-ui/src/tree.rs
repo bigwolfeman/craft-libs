@@ -23,6 +23,11 @@ pub const MAX_TEXT_LEN: usize = 64 * 1024;
 pub const MAX_ITEMS: usize = 10_000;
 /// Most parameters in one `param_form` (matches `maxProperties` in the manifest schema).
 pub const MAX_PARAMS: usize = 1_024;
+/// Smallest and largest edge, in points, of an `image` or of one tile.
+pub const MIN_IMAGE_SIZE: f32 = 16.0;
+pub const MAX_IMAGE_SIZE: f32 = 1_024.0;
+/// Default edge of an `image` or a tile.
+pub const DEFAULT_IMAGE_SIZE: f32 = 128.0;
 
 /// One widget. `type` selects the variant; every widget has a stable `id`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -104,6 +109,25 @@ pub enum Widget {
     Separator {
         id: String,
     },
+    /// An image the app holds for this plugin. `request` is the ticket of a `service.request` sent
+    /// with `"as": "image"`; the plugin never sees the pixels. A click emits null.
+    Image {
+        id: String,
+        request: u64,
+        #[serde(default)]
+        size: Option<f32>,
+        #[serde(default)]
+        caption: Option<String>,
+    },
+    /// A grid of image tiles. A click emits the tile index. Each tile counts as one node.
+    Tiles {
+        id: String,
+        items: Vec<Tile>,
+        #[serde(default)]
+        size: Option<f32>,
+        #[serde(default)]
+        selected: Option<usize>,
+    },
     /// Draws a params schema (manifest `$defs/params`). `values` holds the current value per name.
     ParamForm {
         id: String,
@@ -131,6 +155,8 @@ impl Widget {
             | Widget::List { id, .. }
             | Widget::Progress { id, .. }
             | Widget::Separator { id }
+            | Widget::Image { id, .. }
+            | Widget::Tiles { id, .. }
             | Widget::ParamForm { id, .. } => id,
         }
     }
@@ -160,10 +186,29 @@ impl Widget {
             Widget::List { .. } => "list",
             Widget::Progress { .. } => "progress",
             Widget::Separator { .. } => "separator",
+            Widget::Image { .. } => "image",
+            Widget::Tiles { .. } => "tiles",
             Widget::ParamForm { .. } => "param_form",
         }
     }
 }
+
+/// One tile of a `tiles` widget.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tile {
+    /// Ticket of an image reply, or none for a tile that shows only its caption.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<u64>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub caption: String,
+    /// A short mark drawn on the tile, such as a count or `!`. At most 16 bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub badge: Option<String>,
+}
+
+/// Longest tile badge in bytes.
+pub const MAX_BADGE_LEN: usize = 16;
 
 /// Parameter types of the manifest `params` schema.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -325,6 +370,7 @@ impl WidgetTree {
 fn node_weight(w: &Widget) -> usize {
     match w {
         Widget::ParamForm { schema, .. } => 1 + schema.len(),
+        Widget::Tiles { items, .. } => 1 + items.len(),
         _ => 1,
     }
 }
@@ -465,8 +511,42 @@ fn check_widget(w: &Widget, seen: &mut HashSet<String>) -> Result<(), TreeError>
             }
             Ok(())
         }
+        Widget::Image { id, size, caption, .. } => {
+            check_size(id, *size)?;
+            caption.as_deref().map_or(Ok(()), |c| text_len(id, "caption", c))
+        }
+        Widget::Tiles { id, items, size, selected } => {
+            check_size(id, *size)?;
+            if items.len() > MAX_ITEMS {
+                return Err(TreeError::TooLong { id: id.to_owned(), field: "items", max: MAX_ITEMS });
+            }
+            for t in items {
+                text_len(id, "caption", &t.caption)?;
+                if let Some(b) = &t.badge {
+                    if b.len() > MAX_BADGE_LEN {
+                        return Err(TreeError::TooLong { id: id.to_owned(), field: "badge", max: MAX_BADGE_LEN });
+                    }
+                    if craft_plugin_abi::text::has_unsafe(b) {
+                        return Err(TreeError::BadText { id: id.to_owned(), field: "badge" });
+                    }
+                }
+            }
+            if selected.is_some_and(|i| i >= items.len()) {
+                return Err(out_of_range(id, "selected"));
+            }
+            Ok(())
+        }
         Widget::ParamForm { id, schema, values } => check_param_form(id, schema, values, seen),
     }
+}
+
+fn check_size(id: &str, size: Option<f32>) -> Result<(), TreeError> {
+    let Some(s) = size else { return Ok(()) };
+    finite(id, "size", f64::from(s))?;
+    if !(MIN_IMAGE_SIZE..=MAX_IMAGE_SIZE).contains(&s) {
+        return Err(out_of_range(id, "size"));
+    }
+    Ok(())
 }
 
 fn check_color(id: &str, rgba: &[f32; 4]) -> Result<(), TreeError> {

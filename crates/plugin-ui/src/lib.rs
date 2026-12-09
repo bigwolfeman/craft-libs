@@ -22,5 +22,5 @@ pub use grants::{
     Decision, GrantAction, GrantError, GrantOutcome, GrantPrompt, GrantRow, GrantsReview, Permission, PromptAction, PromptLevel, describe, level_tag,
     parse_permission, show_prompt, show_review,
 };
-pub use render::{UiEvent, show};
-pub use tree::{ParamDef, ParamType, TreeError, Widget, WidgetTree};
+pub use render::{ImageSource, NoImages, UiEvent, show, show_with_images};
+pub use tree::{ParamDef, ParamType, Tile, TreeError, Widget, WidgetTree};

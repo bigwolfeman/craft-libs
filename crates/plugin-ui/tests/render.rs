@@ -201,3 +201,28 @@ fn param_form_number_and_text_edits_emit_typed_values() {
     assert!(h.query_by_label("Curve").is_some());
     assert!(h.query_by_label_contains("not editable here").is_some());
 }
+
+#[test]
+fn image_click_emits_null_and_tiles_click_emits_index() {
+    let mut h = harness(json!({"type": "column", "id": "root", "children": [
+        {"type": "image", "id": "face", "request": 7, "size": 64, "caption": "Face of Anna"},
+        {"type": "tiles", "id": "people", "size": 48, "items": [
+            {"image": 1, "caption": "Anna", "badge": "12"},
+            {"caption": "Unnamed"},
+            {"image": 3, "caption": "Petr", "badge": "!"}
+        ]}
+    ]}));
+    h.get_by_label("Face of Anna").click();
+    h.run();
+    assert_eq!(take(&mut h), vec![ev("face", Value::Null)]);
+    h.get_by_label("Petr").click();
+    h.run();
+    assert_eq!(take(&mut h), vec![ev("people", json!(2))]);
+    // A second click on the selected tile is silent, like a list.
+    h.get_by_label("Petr").click();
+    h.run();
+    assert_eq!(take(&mut h), vec![]);
+    h.get_by_label("Unnamed").click();
+    h.run();
+    assert_eq!(take(&mut h), vec![ev("people", json!(1))]);
+}

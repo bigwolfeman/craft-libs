@@ -531,6 +531,12 @@ impl Services for NullServices {
     fn link_call(&self, _owner: &Owner, _app: &str, _method: &str, _params: &Value, _cancel: &AtomicBool) -> Result<Value, LinkFailure> {
         Err(LinkFailure::Failed("no link in the web test".into()))
     }
+    fn service_request(&self, _owner: &Owner, _request: ServiceRequest) -> Result<ServiceTicket, ServiceFailure> {
+        Err(ServiceFailure::Unknown("no services in the web test".into()))
+    }
+    fn service_list(&self, _owner: &Owner) -> Vec<ServiceInfo> {
+        Vec::new()
+    }
     fn lend_session(&self, _session: &mut dyn std::any::Any, run: &mut dyn FnMut()) {
         run();
     }

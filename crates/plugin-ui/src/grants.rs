@@ -86,6 +86,9 @@ pub fn describe(permission: &Permission) -> String {
         }
         Permission::FsPicked => "Read files you pick in a dialog. It never sees paths.".to_owned(),
         Permission::NetFetch(origin) => format!("Send HTTPS requests to {origin}."),
+        Permission::ServiceCall(service) => {
+            format!("Send requests to the service {service}. The app keeps its address and key; the plug-in never sees them.")
+        }
         Permission::Clock => "Read the real time.".to_owned(),
         Permission::Random => "Get real random numbers.".to_owned(),
         Permission::FramesRead => "Read video frames. Reserved.".to_owned(),

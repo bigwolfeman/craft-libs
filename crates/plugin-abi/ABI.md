@@ -76,8 +76,30 @@ Op numbers are stable. New ops are additive.
 | 0x0070 | `net.fetch` | `net.fetch:<origin>` |
 | 0x0080 | `time.now` | `clock` (else returns 0) |
 | 0x0090 | `random.bytes` | `random` (else a deterministic stream). `E_UNSUPPORTED` if the app has no entropy. |
+| 0x00B0 | `service.request` | `service.call:<service>` |
+| 0x00B1 | `service.list` | `service.call:<service>` |
 
 Link calls. `link.call:<app>` forwards only the methods in `permissions::LINK_CALL_METHODS` (`link.resolve`, `asset.describe`, `link.refresh`, `link.focus`). The list is closed and exact, with no case folding. `engine.execute` (`LINK_EXEC_METHOD`) also needs `link.exec:<app>:<glob>`, where the glob matches the command.
+
+Services. A service is a local helper the user set up in the app (an index, a model server), named like `foto-index`. The app keeps its address and token. The plugin never sees them and cannot pick a host, so `service.call` is not a way around `net.fetch`.
+
+`service.request` input: `{"service": "foto-index", "method": "GET", "path": "/v1/persons", "body": {...}, "as": "json", "reply_to": "people"}`.
+
+- `method` is `GET` (default), `POST`, `PUT`, `PATCH` or `DELETE`. `GET` and `DELETE` take no `body`.
+- `path` starts with one `/`, holds printable ASCII only, at most 2048 bytes, with no `#`, `\` and no `..` segment (plain or `%2e`). The app joins it to the service address.
+- `body` is any JSON value, at most 1 MiB when written out (`E_LIMIT` over that).
+- `as` is `json` (default) or `image`. An image reply never reaches the plugin as bytes: the app keeps it under the ticket, and an `image` widget shows it.
+- `reply_to` names a panel contribution of the same plugin. The answer arrives there later as a panel event. Without `reply_to` the request is fire and forget.
+
+The op returns at once with `{"request": <ticket>}`, or `{"error": message}` when the service is unknown, not set up, or the plugin lacks `service.call:<service>`. A full queue is `E_LIMIT`. The reply event is one of:
+
+```json
+{"event": "reply", "request": 7, "status": 200, "body": {...}}
+{"event": "reply", "request": 8, "status": 200, "image": {"width": 256, "height": 256}}
+{"event": "reply", "request": 9, "error": "foto-index did not answer"}
+```
+
+`service.list` returns `{"services": [{"service": "foto-index", "state": "ready"|"unchecked"|"unavailable", "reason": null}]}`, only for services the plugin holds a grant for.
 
 Command ids. `permissions::plugin_may_name_command` refuses every id that starts with `plugin.app.` (any ASCII case), is empty, is longer than 256 bytes, or holds anything but printable ASCII. A host applies it to `cmd.execute`, `cmd.list` and `link.exec`, even under a bare `commands.run` or `link.exec:<app>:*`.
 
@@ -98,6 +120,7 @@ Default deny. A plugin holds only the permissions its manifest lists and the use
 | `link.exec:<app>:<glob>` | run the named app's commands that match the glob. Needs `link.call:<app>` | high |
 | `fs.picked` | files the user picks in a host dialog, never paths | on first use |
 | `net.fetch:<origin>` | HTTPS requests to the listed origin through the host | high |
+| `service.call:<service>` | requests to a local service the user set up in the app, by name. The app holds its address and token | high |
 | `clock`, `random` | real time and entropy | low |
 
 ## 6. Format contributions

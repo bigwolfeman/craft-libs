@@ -23,7 +23,7 @@ use craft_plugin_abi::{Op, Permission, Status};
 use serde_json::{Value, json};
 
 use crate::engine::{Clock, EngineId, HostDispatch, HostError, HostResult};
-use crate::services::{CommandFailure, LinkFailure, LogLevel, QueryFailure, Services, UserNotice};
+use crate::services::{CommandFailure, LinkFailure, LogLevel, QueryFailure, ServiceAnswer, ServiceFailure, ServiceRequest, Services, UserNotice};
 use crate::store::{DEFAULT_STATE_QUOTA_BYTES, StateStore, StoreError};
 
 /// Limits the dispatcher enforces. The defaults are the ABI numbers.
@@ -104,7 +104,24 @@ fn status(s: Status) -> HostError {
 
 /// Ops whose second run would repeat a visible effect.
 fn has_side_effect(op: Op) -> bool {
-    matches!(op, Op::HostLog | Op::HostProgress | Op::CmdExecute | Op::LinkCall | Op::StatePut)
+    matches!(op, Op::HostLog | Op::HostProgress | Op::CmdExecute | Op::LinkCall | Op::StatePut | Op::ServiceRequest)
+}
+
+/// Longest path a plugin may send to a service, query included.
+pub const MAX_SERVICE_PATH: usize = 2048;
+/// Largest JSON body a plugin may send to a service.
+pub const MAX_SERVICE_BODY: usize = 1 << 20;
+
+/// A path on a service: starts with `/`, printable ASCII, no `..` segment, no scheme or host, no
+/// fragment. The app joins it to the address it keeps, so a plugin cannot reach another host.
+pub fn is_service_path(path: &str) -> bool {
+    path.starts_with('/')
+        && !path.starts_with("//")
+        && path.len() <= MAX_SERVICE_PATH
+        && path.bytes().all(|b| b.is_ascii_graphic())
+        && !path.contains('#')
+        && !path.contains('\\')
+        && !path.split(['/', '?']).any(|seg| seg == ".." || seg == "%2e%2e" || seg == "%2E%2E")
 }
 
 fn splitmix64(state: &mut u64) -> u64 {
@@ -116,6 +133,14 @@ fn splitmix64(state: &mut u64) -> u64 {
 }
 
 /// An app name as a permission writes it: `[a-z][a-z0-9-]*`, at most 32 characters.
+/// A service name as `service.call:<name>` spells it: lowercase, digits and `-`, at most 64 bytes.
+fn is_service_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    name.len() <= 64
+        && matches!(chars.next(), Some(c) if c.is_ascii_lowercase())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
 fn is_link_name(app: &str) -> bool {
     let mut chars = app.chars();
     app.len() <= 32
@@ -234,6 +259,8 @@ impl HostDispatcher {
             Op::RandomBytes => self.random_bytes(input),
             Op::LinkCall => self.link_call(input),
             Op::LinkApps => self.link_apps(),
+            Op::ServiceRequest => self.service_request(input),
+            Op::ServiceList => Ok(self.service_list()),
             // Named in the ABI, not served by this release. The gate already knows the names.
             Op::DocApply | Op::EventPoll | Op::FsOpenPicked | Op::FsRead | Op::FsWrite | Op::NetFetch => Err(status(Status::Unsupported)),
         }
@@ -398,6 +425,64 @@ impl HostDispatcher {
             Err(LinkFailure::NotRunning(message) | LinkFailure::Failed(message)) => Ok(json!({ "error": message })),
             Err(LinkFailure::Cancelled) => Err(status(Status::Cancelled)),
         }
+    }
+
+    /// `service.request`: check the grant and the request, then hand it to the app, which answers later.
+    fn service_request(&self, input: &[u8]) -> Result<Value, HostError> {
+        let req = parse(input)?;
+        let service = text_field(&req, "service")?;
+        if !is_service_name(service) {
+            return Err(status(Status::BadArg));
+        }
+        let method = match req.get("method").and_then(Value::as_str).unwrap_or("GET") {
+            m @ ("GET" | "POST" | "PUT" | "PATCH" | "DELETE") => m.to_owned(),
+            _ => return Err(status(Status::BadArg)),
+        };
+        let path = text_field(&req, "path")?;
+        if !is_service_path(path) {
+            return Err(status(Status::BadArg));
+        }
+        let body = match req.get("body") {
+            None | Some(Value::Null) => None,
+            Some(_) if method == "GET" || method == "DELETE" => return Err(status(Status::BadArg)),
+            Some(b) => {
+                if serde_json::to_vec(b).map_or(true, |v| v.len() > MAX_SERVICE_BODY) {
+                    return Err(status(Status::Limit));
+                }
+                Some(b.clone())
+            }
+        };
+        let answer = match req.get("as").and_then(Value::as_str) {
+            None | Some("json") => ServiceAnswer::Json,
+            Some("image") => ServiceAnswer::Image,
+            Some(_) => return Err(status(Status::BadArg)),
+        };
+        let reply_to = match req.get("reply_to") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(c)) if !c.is_empty() && c.len() <= 64 && !craft_plugin_abi::text::has_unsafe(c) => Some(c.clone()),
+            Some(_) => return Err(status(Status::BadArg)),
+        };
+        if !self.has(|g| g.allows_service(service)) {
+            return Ok(json!({ "error": format!("missing permission service.call:{service}") }));
+        }
+        let request = ServiceRequest { service: service.to_owned(), method, path: path.to_owned(), body, answer, reply_to };
+        match self.services.service_request(&self.ctx.owner, request) {
+            Ok(ticket) => Ok(json!({ "request": ticket.0 })),
+            Err(ServiceFailure::Unknown(message) | ServiceFailure::Unavailable(message)) => Ok(json!({ "error": message })),
+            Err(ServiceFailure::Busy) => Err(status(Status::Limit)),
+        }
+    }
+
+    /// `service.list`: the services this plugin holds `service.call:<name>` for, with their state.
+    fn service_list(&self) -> Value {
+        let rows: Vec<Value> = self
+            .services
+            .service_list(&self.ctx.owner)
+            .into_iter()
+            .filter(|s| self.has(|g| g.allows_service(&s.service)))
+            .map(|s| json!({ "service": s.service, "state": s.state, "reason": s.reason }))
+            .collect();
+        json!({ "services": rows })
     }
 
     fn doc_query(&self, input: &[u8]) -> Result<Value, HostError> {

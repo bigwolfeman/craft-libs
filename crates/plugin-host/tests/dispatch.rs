@@ -20,7 +20,7 @@ use craft_plugin_abi::{Op, Permission, Status};
 use craft_plugin_host::dispatch::{DispatchConfig, HostDispatcher, PluginContext};
 use craft_plugin_host::engine::wasmi::WasmiEngine;
 use craft_plugin_host::engine::{Clock, EngineId, Export, HostError, Instance, Trap};
-use craft_plugin_host::services::{CommandFailure, LinkApp, LinkFailure, LogLevel, QueryFailure};
+use craft_plugin_host::services::{CommandFailure, LinkApp, LinkFailure, LogLevel, QueryFailure, ServiceAnswer};
 use craft_plugin_host::store::{MemoryStore, StateStore};
 use serde_json::{Value, json};
 
@@ -339,6 +339,80 @@ fn listed_but_unserved_ops_say_unsupported_after_the_denial_checks() {
     }
     let no_grant = rig(&[Op::NetFetch], &[]);
     assert_eq!(status_of(call(&no_grant, Op::NetFetch, &json!({})).unwrap_err()), Status::Denied);
+}
+
+// ---- service.request and service.list ------------------------------------------------
+
+fn service_req(service: &str) -> Value {
+    json!({"service": service, "method": "POST", "path": "/v1/faces/find", "body": {"limit": 20}, "reply_to": "faces"})
+}
+
+#[test]
+fn service_request_needs_the_per_service_grant_and_returns_a_ticket() {
+    let r = rig(&[Op::ServiceRequest], &["service.call:foto-index"]);
+    assert_eq!(call(&r, Op::ServiceRequest, &service_req("foto-index")).unwrap(), json!({"request": 1}));
+    assert_eq!(
+        call(&r, Op::ServiceRequest, &json!({"service": "foto-index", "path": "/v1/faces/7/crop", "as": "image"})).unwrap(),
+        json!({"request": 2})
+    );
+    r.services.recorded(|x| {
+        let (plugin, first) = &x.service_requests[0];
+        assert_eq!(plugin, "org.example.t");
+        assert_eq!(first.service, "foto-index");
+        assert_eq!(first.method, "POST");
+        assert_eq!(first.path, "/v1/faces/find");
+        assert_eq!(first.body, Some(json!({"limit": 20})));
+        assert_eq!(first.answer, ServiceAnswer::Json);
+        assert_eq!(first.reply_to.as_deref(), Some("faces"));
+        let (_, second) = &x.service_requests[1];
+        assert_eq!(second.method, "GET", "GET is the default");
+        assert_eq!(second.answer, ServiceAnswer::Image);
+        assert_eq!(second.reply_to, None);
+    });
+    // A granted service is not every service.
+    assert_eq!(call(&r, Op::ServiceRequest, &service_req("foto-ai")).unwrap(), json!({"error": "missing permission service.call:foto-ai"}));
+    assert_eq!(r.services.recorded(|x| x.service_requests.len()), 2, "the refused request never reached the app");
+    let none = rig(&[Op::ServiceRequest], &[]);
+    assert_eq!(status_of(call(&none, Op::ServiceRequest, &service_req("foto-index")).unwrap_err()), Status::Denied);
+    let unlisted = rig(&[Op::HostLog], &["service.call:foto-index"]);
+    assert_eq!(status_of(call(&unlisted, Op::ServiceRequest, &service_req("foto-index")).unwrap_err()), Status::Denied);
+}
+
+#[test]
+fn service_request_rejects_malformed_requests_before_the_app() {
+    let r = rig(&[Op::ServiceRequest], &["service.call:foto-index"]);
+    for bad in [
+        json!({"path": "/v1/x"}),
+        json!({"service": "foto-index"}),
+        json!({"service": "Foto-Index", "path": "/v1/x"}),
+        json!({"service": "foto-index", "path": "v1/x"}),
+        json!({"service": "foto-index", "path": "https://example.org/v1/x"}),
+        json!({"service": "foto-index", "path": "//example.org/v1/x"}),
+        json!({"service": "foto-index", "path": "/v1/../admin"}),
+        json!({"service": "foto-index", "path": "/v1/%2e%2e/admin"}),
+        json!({"service": "foto-index", "path": "/v1/x#y"}),
+        json!({"service": "foto-index", "path": "/v1/a b"}),
+        json!({"service": "foto-index", "path": "/v1/x", "method": "TRACE"}),
+        json!({"service": "foto-index", "path": "/v1/x", "method": "GET", "body": {}}),
+        json!({"service": "foto-index", "path": "/v1/x", "method": "DELETE", "body": [1]}),
+        json!({"service": "foto-index", "path": "/v1/x", "as": "text"}),
+        json!({"service": "foto-index", "path": "/v1/x", "reply_to": ""}),
+        json!({"service": "foto-index", "path": "/v1/x", "reply_to": 3}),
+        json!({"service": "foto-index", "path": format!("/{}", "a".repeat(2048))}),
+    ] {
+        assert_eq!(status_of(call(&r, Op::ServiceRequest, &bad).unwrap_err()), Status::BadArg, "{bad}");
+    }
+    let big = json!({"service": "foto-index", "method": "POST", "path": "/v1/x", "body": {"b": "x".repeat(1 << 20)}});
+    assert_eq!(status_of(call(&r, Op::ServiceRequest, &big).unwrap_err()), Status::Limit);
+    assert_eq!(r.services.recorded(|x| x.service_requests.len()), 0);
+}
+
+#[test]
+fn service_list_shows_only_granted_services() {
+    let r = rig(&[Op::ServiceList], &["service.call:foto-index"]);
+    assert_eq!(call(&r, Op::ServiceList, &json!({})).unwrap(), json!({"services": [{"service": "foto-index", "state": "ready", "reason": null}]}));
+    let none = rig(&[Op::ServiceList], &[]);
+    assert_eq!(status_of(call(&none, Op::ServiceList, &json!({})).unwrap_err()), Status::Denied);
 }
 
 // ---- link.call and link.apps ---------------------------------------------------------

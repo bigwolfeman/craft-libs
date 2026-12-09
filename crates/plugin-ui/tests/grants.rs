@@ -33,6 +33,7 @@ fn levels_match_abi_section_5() {
         ("link.exec:filmcraft:effect.*", PromptLevel::High),
         ("fs.picked", PromptLevel::OnFirstUse),
         ("net.fetch:https://example.com", PromptLevel::High),
+        ("service.call:foto-index", PromptLevel::High),
         ("clock", PromptLevel::Low),
         ("random", PromptLevel::Low),
     ];
@@ -59,6 +60,8 @@ fn parse_refuses_unknown_reserved_and_malformed() {
         "link.exec:filmcraft:a b",
         "net.fetch:http://x.test",
         "net.fetch:https://a b",
+        "service.call",
+        "service.call:Foto",
         "commands.run:",
         "clock:now",
         "doc.write:x",

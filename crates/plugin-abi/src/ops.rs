@@ -25,11 +25,16 @@ pub enum Op {
     NetFetch = 0x0070,
     TimeNow = 0x0080,
     RandomBytes = 0x0090,
+    /// Send a request to a service the app knows by name (`service.call:<name>`). Answers at once
+    /// with a request id; the reply comes later as an event to the contribution that asked.
+    ServiceRequest = 0x00B0,
+    /// The services this plugin may call, with their state.
+    ServiceList = 0x00B1,
 }
 
 impl Op {
     /// Every op in this release, in number order.
-    pub const ALL: [Op; 19] = [
+    pub const ALL: [Op; 21] = [
         Op::HostLog,
         Op::HostInfo,
         Op::HostCancelled,
@@ -49,6 +54,8 @@ impl Op {
         Op::NetFetch,
         Op::TimeNow,
         Op::RandomBytes,
+        Op::ServiceRequest,
+        Op::ServiceList,
     ];
 
     pub fn number(self) -> u32 {
@@ -82,6 +89,8 @@ impl Op {
             Op::NetFetch => "net.fetch",
             Op::TimeNow => "time.now",
             Op::RandomBytes => "random.bytes",
+            Op::ServiceRequest => "service.request",
+            Op::ServiceList => "service.list",
         }
     }
 
@@ -103,6 +112,7 @@ impl Op {
             Op::NetFetch => Some(PermissionKind::NetFetch),
             Op::TimeNow => Some(PermissionKind::Clock),
             Op::RandomBytes => Some(PermissionKind::Random),
+            Op::ServiceRequest | Op::ServiceList => Some(PermissionKind::ServiceCall),
         }
     }
 
@@ -192,7 +202,7 @@ mod tests {
 
     #[test]
     fn op_numbers_match_the_abi_table() {
-        let table: [(Op, u32, &str); 19] = [
+        let table: [(Op, u32, &str); 21] = [
             (Op::HostLog, 0x0001, "host.log"),
             (Op::HostInfo, 0x0002, "host.info"),
             (Op::HostCancelled, 0x0003, "host.cancelled"),
@@ -212,6 +222,8 @@ mod tests {
             (Op::NetFetch, 0x0070, "net.fetch"),
             (Op::TimeNow, 0x0080, "time.now"),
             (Op::RandomBytes, 0x0090, "random.bytes"),
+            (Op::ServiceRequest, 0x00B0, "service.request"),
+            (Op::ServiceList, 0x00B1, "service.list"),
         ];
         assert_eq!(table.len(), Op::ALL.len());
         for (op, n, name) in table {
@@ -266,6 +278,7 @@ mod tests {
             "link.call:a",
             "fs.picked",
             "net.fetch:https://x",
+            "service.call:foto-index",
             "clock",
             "random",
         ]

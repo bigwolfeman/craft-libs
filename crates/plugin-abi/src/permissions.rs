@@ -37,6 +37,9 @@ pub enum Permission {
     Random,
     /// Reserved for post-v1 `frames.*` ops. Parses so manifests can ask for it.
     FramesRead,
+    /// `service.call:<name>`. Lets the plugin send requests to the service the app knows by `name`.
+    /// The app keeps the service's address and credentials; the plugin sees neither.
+    ServiceCall(String),
 }
 
 /// The permission name without its argument. Ops map to a kind.
@@ -56,6 +59,7 @@ pub enum PermissionKind {
     Clock,
     Random,
     FramesRead,
+    ServiceCall,
 }
 
 /// How loudly the install prompt shows a permission.
@@ -109,6 +113,7 @@ impl Permission {
             Permission::Clock => PermissionKind::Clock,
             Permission::Random => PermissionKind::Random,
             Permission::FramesRead => PermissionKind::FramesRead,
+            Permission::ServiceCall(_) => PermissionKind::ServiceCall,
         }
     }
 
@@ -119,7 +124,8 @@ impl Permission {
             | Permission::DocWrite
             | Permission::LinkCall(_)
             | Permission::LinkExec { .. }
-            | Permission::NetFetch(_) => PromptLevel::High,
+            | Permission::NetFetch(_)
+            | Permission::ServiceCall(_) => PromptLevel::High,
             Permission::UiContribute | Permission::StateLocal | Permission::Clock | Permission::Random => PromptLevel::Low,
             Permission::FsPicked => PromptLevel::OnFirstUse,
         }
@@ -157,6 +163,11 @@ impl Permission {
     /// True when this grant lets the plugin fetch from `origin` (exact match on the granted origin).
     pub fn allows_origin(&self, origin: &str) -> bool {
         matches!(self, Permission::NetFetch(o) if o == origin)
+    }
+
+    /// True when this grant lets the plugin call the service named `service` (exact name).
+    pub fn allows_service(&self, service: &str) -> bool {
+        matches!(self, Permission::ServiceCall(s) if s == service)
     }
 }
 
@@ -258,6 +269,8 @@ impl FromStr for Permission {
                 _ => Err(err("net.fetch needs an https:// origin without whitespace")),
             },
             ("net.fetch", None) => Err(err("net.fetch needs an origin")),
+            ("service.call", Some(name)) if is_app_name(name) && name.len() <= 64 => Ok(Permission::ServiceCall(name.to_owned())),
+            ("service.call", _) => Err(err("service.call needs a service name [a-z][a-z0-9-]*, at most 64 bytes")),
             ("clock", None) => Ok(Permission::Clock),
             ("random", None) => Ok(Permission::Random),
             ("frames.read", None) => Ok(Permission::FramesRead),
@@ -291,6 +304,7 @@ impl fmt::Display for Permission {
             Permission::Clock => f.write_str("clock"),
             Permission::Random => f.write_str("random"),
             Permission::FramesRead => f.write_str("frames.read"),
+            Permission::ServiceCall(s) => write!(f, "service.call:{s}"),
         }
     }
 }
@@ -318,6 +332,7 @@ mod tests {
         "clock",
         "random",
         "frames.read",
+        "service.call:foto-index",
     ];
 
     #[test]
@@ -352,6 +367,11 @@ mod tests {
             "link.exec:filmcraft:\u{ff10}*",
             "net.fetch",
             "net.fetch:http://example.org",
+            "service.call",
+            "service.call:",
+            "service.call:Foto",
+            "service.call:foto index",
+            "service.call:https://example.org",
             "net.fetch:https://",
             "net.fetch:https://a b",
             "commands.run:",

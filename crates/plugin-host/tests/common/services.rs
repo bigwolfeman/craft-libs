@@ -32,6 +32,7 @@ pub struct Recorded {
     pub notices: Vec<UserNotice>,
     pub doc_queries: Vec<(DocScope, Value)>,
     pub link_calls: Vec<(String, String, String, Value)>,
+    pub service_requests: Vec<(String, ServiceRequest)>,
 }
 
 /// A log call blocks until the test releases it, so a test can hold a guest call open.
@@ -186,6 +187,19 @@ impl Services for TestServices {
         #[cfg(not(feature = "link"))]
         let _ = cancel;
         self.link_result.lock().unwrap().clone()
+    }
+
+    fn service_request(&self, owner: &Owner, request: ServiceRequest) -> Result<ServiceTicket, ServiceFailure> {
+        if request.service != "foto-index" {
+            return Err(ServiceFailure::Unknown(format!("no service {}", request.service)));
+        }
+        let mut rec = self.rec.lock().unwrap();
+        rec.service_requests.push((owner.plugin_id.to_string(), request));
+        Ok(ServiceTicket(rec.service_requests.len() as u64))
+    }
+
+    fn service_list(&self, _owner: &Owner) -> Vec<ServiceInfo> {
+        ["foto-index", "foto-ai"].map(|s| ServiceInfo { service: s.to_owned(), state: "ready".to_owned(), reason: None }).to_vec()
     }
 
     fn lend_session(&self, session: &mut dyn std::any::Any, run: &mut dyn FnMut()) {

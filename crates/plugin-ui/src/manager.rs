@@ -14,7 +14,10 @@ use std::path::PathBuf;
 use craft_plugin_host::lifecycle::{GrantRequest, PluginInfo, PluginState};
 use serde_json::{Value, json};
 
-use crate::{GrantAction, GrantOutcome, GrantPrompt, GrantsReview, Permission, PromptAction, UiEvent, WidgetTree, show, show_prompt, show_review};
+use crate::{
+    GrantAction, GrantOutcome, GrantPrompt, GrantsReview, ImageSource, NoImages, Permission, PromptAction, UiEvent, WidgetTree, show_prompt,
+    show_review, show_with_images,
+};
 
 /// Opens a file dialog. The app injects it so this crate needs no dialog library.
 pub type FilePicker = Box<dyn Fn() -> Option<PathBuf> + Send + Sync>;
@@ -179,12 +182,23 @@ impl UiState {
 /// Draw the plug-in windows. `view` runs only when the manager window is open. Returns the acts the
 /// user caused this frame, in the order the windows draw.
 pub fn draw(ctx: &egui::Context, state: &mut UiState, view: impl FnOnce() -> ManagerView) -> Vec<Act> {
+    draw_with_images(ctx, state, view, &|_| None)
+}
+
+/// [`draw`], with pixels for `image` and `tiles` widgets. `images` gets a plugin id and returns
+/// that plugin's [`ImageSource`], so one plugin never draws another's images.
+pub fn draw_with_images(
+    ctx: &egui::Context,
+    state: &mut UiState,
+    view: impl FnOnce() -> ManagerView,
+    images: &dyn Fn(&str) -> Option<&dyn ImageSource>,
+) -> Vec<Act> {
     let mut acts = Vec::new();
     prompt_window(state, ctx, &mut acts);
     if state.manager_open {
         manager_window(state, ctx, &view(), &mut acts);
     }
-    panel_windows(state, ctx, &mut acts);
+    panel_windows(state, ctx, &mut acts, images);
     acts
 }
 
@@ -346,7 +360,7 @@ fn plugin_row(state: &mut UiState, ui: &mut egui::Ui, app: &str, row: &PluginRow
     });
 }
 
-fn panel_windows(state: &mut UiState, ctx: &egui::Context, acts: &mut Vec<Act>) {
+fn panel_windows(state: &mut UiState, ctx: &egui::Context, acts: &mut Vec<Act>, images: &dyn Fn(&str) -> Option<&dyn ImageSource>) {
     for ((plugin, contribution), window) in &mut state.panels {
         let mut open = true;
         let mut events: Vec<UiEvent> = Vec::new();
@@ -357,7 +371,7 @@ fn panel_windows(state: &mut UiState, ctx: &egui::Context, acts: &mut Vec<Act>) 
                     ui.label(format!("Panel error: {e}"));
                 }
                 if let Some(tree) = window.tree.as_mut() {
-                    events = show(ui, tree);
+                    events = show_with_images(ui, tree, images(plugin).unwrap_or(&NoImages));
                 }
             },
         );

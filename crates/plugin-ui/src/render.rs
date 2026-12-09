@@ -12,10 +12,27 @@ use craft_ui::pickers::Select;
 use egui::{DragValue, ScrollArea, Slider, Ui};
 use serde_json::{Number, Value, json};
 
-use crate::tree::{ParamDef, ParamType, Widget, WidgetTree, param_event_id};
+use crate::tree::{DEFAULT_IMAGE_SIZE, ParamDef, ParamType, Widget, WidgetTree, param_event_id};
 
 /// Height of a `list` widget before it scrolls.
 const LIST_MAX_HEIGHT: f32 = 200.0;
+
+/// Where the renderer gets the pixels of an `image` widget or a tile. The app implements it per
+/// plugin: a ticket only means something together with the plugin that sent the request, so a
+/// plugin cannot show another plugin's images.
+pub trait ImageSource {
+    /// The texture for `request`, or none while it loads or when it failed.
+    fn texture(&self, request: u64) -> Option<egui::load::SizedTexture>;
+}
+
+/// An [`ImageSource`] with no images. Every image draws as an empty frame.
+pub struct NoImages;
+
+impl ImageSource for NoImages {
+    fn texture(&self, _request: u64) -> Option<egui::load::SizedTexture> {
+        None
+    }
+}
 
 /// One user action. `widget_id` is the widget's `id`, or `"<form id>.<param name>"` for an edit
 /// inside a `param_form`.
@@ -27,10 +44,16 @@ pub struct UiEvent {
     pub value: Value,
 }
 
-/// Draw `tree` into `ui`. Returns the events caused this frame, in draw order.
+/// Draw `tree` into `ui`. Returns the events caused this frame, in draw order. Images draw as
+/// empty frames; use [`show_with_images`] to give them pixels.
 pub fn show(ui: &mut Ui, tree: &mut WidgetTree) -> Vec<UiEvent> {
+    show_with_images(ui, tree, &NoImages)
+}
+
+/// Draw `tree` into `ui`, taking `image` and `tiles` pixels from `images`.
+pub fn show_with_images(ui: &mut Ui, tree: &mut WidgetTree, images: &dyn ImageSource) -> Vec<UiEvent> {
     let mut events = Vec::new();
-    draw(ui, &mut tree.root, &mut events);
+    draw(ui, &mut tree.root, &mut events, images);
     events
 }
 
@@ -54,20 +77,20 @@ fn edit_f64(value: &mut f64, edit: impl FnOnce(&mut f64) -> bool) -> bool {
     changed
 }
 
-fn draw(ui: &mut Ui, w: &mut Widget, events: &mut Vec<UiEvent>) {
+fn draw(ui: &mut Ui, w: &mut Widget, events: &mut Vec<UiEvent>, images: &dyn ImageSource) {
     let id = w.id().to_owned();
     ui.push_id(&id, |ui| match w {
         Widget::Column { children, .. } => {
-            ui.vertical(|ui| children.iter_mut().for_each(|c| draw(ui, c, events)));
+            ui.vertical(|ui| children.iter_mut().for_each(|c| draw(ui, c, events, images)));
         }
         Widget::Row { children, .. } => {
-            ui.horizontal_wrapped(|ui| children.iter_mut().for_each(|c| draw(ui, c, events)));
+            ui.horizontal_wrapped(|ui| children.iter_mut().for_each(|c| draw(ui, c, events, images)));
         }
         Widget::Group { title, children, .. } => {
             ui.group(|ui| {
                 ui.vertical(|ui| {
                     ui.strong(title.as_str());
-                    children.iter_mut().for_each(|c| draw(ui, c, events));
+                    children.iter_mut().for_each(|c| draw(ui, c, events, images));
                 });
             });
         }
@@ -138,8 +161,85 @@ fn draw(ui: &mut Ui, w: &mut Widget, events: &mut Vec<UiEvent>) {
         Widget::Separator { .. } => {
             ui.separator();
         }
+        Widget::Image { request, size, caption, .. } => {
+            let edge = size.unwrap_or(DEFAULT_IMAGE_SIZE);
+            let r = image_box(ui, images.texture(*request), edge, caption.as_deref(), None, false);
+            if r.accessible_name(caption.as_deref().unwrap_or(&id)).clicked() {
+                emit(events, &id, Value::Null);
+            }
+        }
+        Widget::Tiles { items, size, selected, .. } => {
+            let edge = size.unwrap_or(DEFAULT_IMAGE_SIZE);
+            ui.horizontal_wrapped(|ui| {
+                for (i, tile) in items.iter().enumerate() {
+                    ui.push_id(i, |ui| {
+                        let texture = tile.image.and_then(|t| images.texture(t));
+                        let caption = (!tile.caption.is_empty()).then_some(tile.caption.as_str());
+                        let name = caption.map_or_else(|| format!("{id} {i}"), str::to_owned);
+                        let r = image_box(ui, texture, edge, caption, tile.badge.as_deref(), *selected == Some(i));
+                        if r.accessible_name(&name).clicked() && *selected != Some(i) {
+                            *selected = Some(i);
+                            emit(events, &id, json!(i));
+                        }
+                    });
+                }
+            });
+        }
         Widget::ParamForm { schema, values, .. } => param_form(ui, &id, schema, values, events),
     });
+}
+
+/// A square of `edge` points: the texture fitted inside, else an empty frame. Draws `badge` in the
+/// top right corner, a ring when `selected`, and `caption` in one line below. The caption is painted,
+/// not a label, so assistive tools read it once, as the name the caller gives the response.
+fn image_box(
+    ui: &mut Ui,
+    texture: Option<egui::load::SizedTexture>,
+    edge: f32,
+    caption: Option<&str>,
+    badge: Option<&str>,
+    selected: bool,
+) -> egui::Response {
+    let body = egui::TextStyle::Body.resolve(ui.style());
+    let line = if caption.is_some() { ui.fonts_mut(|f| f.row_height(&body)) + 2.0 } else { 0.0 };
+    let (outer, response) = ui.allocate_exact_size(egui::vec2(edge, edge + line), egui::Sense::click());
+    let rect = egui::Rect::from_min_size(outer.min, egui::vec2(edge, edge));
+    if ui.is_rect_visible(outer) {
+        let visuals = ui.visuals();
+        if let Some(c) = caption {
+            let mut job = egui::text::LayoutJob::simple_singleline(c.to_owned(), body, visuals.text_color());
+            job.wrap = egui::text::TextWrapping::truncate_at_width(edge);
+            let galley = ui.fonts_mut(|f| f.layout_job(job));
+            ui.painter_at(outer).galley(egui::pos2(outer.left(), rect.bottom() + 2.0), galley, visuals.text_color());
+        }
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 2.0, visuals.extreme_bg_color);
+        if let Some(t) = texture {
+            let fit = if t.size.x > 0.0 && t.size.y > 0.0 { (edge / t.size.x).min(edge / t.size.y) } else { 0.0 };
+            let shown = egui::Rect::from_center_size(rect.center(), t.size * fit);
+            painter.image(t.id, shown, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+        }
+        if let Some(b) = badge {
+            let font = egui::TextStyle::Small.resolve(ui.style());
+            let galley = painter.layout_no_wrap(b.to_owned(), font, visuals.strong_text_color());
+            let pad = egui::vec2(4.0, 2.0);
+            let at = egui::Rect::from_min_size(
+                egui::pos2(rect.right() - galley.size().x - 2.0 * pad.x - 2.0, rect.top() + 2.0),
+                galley.size() + 2.0 * pad,
+            );
+            painter.rect_filled(at, 3.0, visuals.window_fill);
+            painter.galley(at.min + pad, galley, visuals.strong_text_color());
+        }
+        let stroke = if selected {
+            visuals.selection.stroke
+        } else if response.hovered() {
+            visuals.widgets.hovered.bg_stroke
+        } else {
+            visuals.widgets.noninteractive.bg_stroke
+        };
+        painter.rect_stroke(rect, 2.0, stroke, egui::StrokeKind::Inside);
+    }
+    response
 }
 
 /// A select over `options`. `name` is the field's accessible name. Returns the newly picked option.

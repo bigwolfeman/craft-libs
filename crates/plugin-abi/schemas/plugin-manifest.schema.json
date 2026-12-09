@@ -78,7 +78,7 @@
   "$defs": {
     "permission": {
       "type": "string",
-      "pattern": "^(commands\\.run(:[A-Za-z0-9._*-]+)?|commands\\.observe|commands\\.intercept|doc\\.read(:(metadata|pixels))?|doc\\.write|ui\\.contribute|state\\.local|link\\.call:[a-z][a-z0-9-]*|link\\.exec:[a-z][a-z0-9-]*:[A-Za-z0-9._*-]+|fs\\.picked|net\\.fetch:https://[^\\s]+|clock|random|frames\\.read)$"
+      "pattern": "^(commands\\.run(:[A-Za-z0-9._*-]+)?|commands\\.observe|commands\\.intercept|doc\\.read(:(metadata|pixels))?|doc\\.write|ui\\.contribute|state\\.local|link\\.call:[a-z][a-z0-9-]*|link\\.exec:[a-z][a-z0-9-]*:[A-Za-z0-9._*-]+|fs\\.picked|net\\.fetch:https://[^\\s]+|service\\.call:[a-z][a-z0-9-]{0,63}|clock|random|frames\\.read)$"
     },
     "contribution": {
       "type": "object",

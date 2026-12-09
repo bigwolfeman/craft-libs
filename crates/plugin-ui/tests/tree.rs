@@ -186,6 +186,8 @@ fn every_widget_kind_round_trips_through_json() {
         {"type": "list", "id": "li", "items": ["x", "y"], "selected": 1},
         {"type": "progress", "id": "pr", "value": 0.5},
         {"type": "separator", "id": "se"},
+        {"type": "image", "id": "im", "request": 7, "size": 96.0, "caption": "Anna"},
+        {"type": "tiles", "id": "ti", "items": [{"image": 1, "caption": "Anna", "badge": "12"}, {"caption": "?"}, {}], "size": 64.0, "selected": 0},
         {"type": "param_form", "id": "pf",
          "schema": {"gain": {"type": "number", "label": "Gain", "min": 0.0, "max": 2.0, "decimals": 2, "default": 1.0},
                     "mode": {"type": "choice", "options": ["a", "b"], "group": "Advanced"}},
@@ -193,7 +195,25 @@ fn every_widget_kind_round_trips_through_json() {
     ]});
     let parsed = from_value(tree.clone()).expect("tree validates");
     let kinds = parsed.root().children().iter().map(Widget::kind).collect::<Vec<_>>();
-    assert_eq!(kinds, ["row", "group", "checkbox", "slider", "number", "text", "dropdown", "color", "list", "progress", "separator", "param_form"]);
+    assert_eq!(
+        kinds,
+        [
+            "row",
+            "group",
+            "checkbox",
+            "slider",
+            "number",
+            "text",
+            "dropdown",
+            "color",
+            "list",
+            "progress",
+            "separator",
+            "image",
+            "tiles",
+            "param_form"
+        ]
+    );
     let back = serde_json::to_value(&parsed).expect("serializes");
     assert_eq!(back, tree);
     let again: WidgetTree = serde_json::from_value(back).expect("deserializes");
@@ -294,4 +314,36 @@ fn widget_ids_reject_unsafe_characters() {
     for bad in ["a\nb", "\u{202E}x", "a\u{1b}"] {
         assert!(matches!(expect_err(label(bad)), TreeError::BadText { field: "id", .. }), "{bad:?}");
     }
+}
+
+#[test]
+fn image_and_tiles_are_bounded() {
+    let ok = |v: serde_json::Value| from_value(v).map(|_| ());
+    assert!(ok(json!({"type": "image", "id": "i", "request": 1})).is_ok());
+    for size in [0.0, 15.9, 1024.5, -1.0] {
+        assert_eq!(
+            ok(json!({"type": "image", "id": "i", "request": 1, "size": size})),
+            Err(TreeError::OutOfRange { id: "i".into(), field: "size" }),
+            "{size}"
+        );
+    }
+    assert!(matches!(ok(json!({"type": "image", "id": "i", "request": -1})), Err(TreeError::Json(_))), "a ticket is never negative");
+    assert_eq!(
+        ok(json!({"type": "image", "id": "i", "request": 1, "caption": "a\u{202e}b"})),
+        Err(TreeError::BadText { id: "i".into(), field: "caption" })
+    );
+    assert_eq!(
+        ok(json!({"type": "tiles", "id": "t", "items": [{"badge": "12345678901234567"}]})),
+        Err(TreeError::TooLong { id: "t".into(), field: "badge", max: 16 })
+    );
+    assert_eq!(ok(json!({"type": "tiles", "id": "t", "items": [{"badge": "a\nb"}]})), Err(TreeError::BadText { id: "t".into(), field: "badge" }));
+    assert_eq!(
+        ok(json!({"type": "tiles", "id": "t", "items": [{}], "selected": 1})),
+        Err(TreeError::OutOfRange { id: "t".into(), field: "selected" })
+    );
+    assert!(matches!(ok(json!({"type": "tiles", "id": "t", "items": [{"path": "/etc/passwd"}]})), Err(TreeError::Json(_))));
+    // Each tile is a node, so tiles cannot get around the node limit.
+    let tiles = |n: usize| json!({"type": "tiles", "id": "t", "items": vec![json!({}); n]});
+    assert!(ok(tiles(MAX_NODES - 1)).is_ok());
+    assert_eq!(ok(tiles(MAX_NODES)), Err(TreeError::TooManyNodes { max: MAX_NODES }));
 }

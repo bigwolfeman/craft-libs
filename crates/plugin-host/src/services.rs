@@ -9,7 +9,7 @@ use std::sync::atomic::AtomicBool;
 
 use craft_command::Owner;
 use craft_plugin_abi::permissions::DocScope;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::engine::MaybeSendSync;
 
@@ -83,6 +83,84 @@ pub enum LinkFailure {
     Failed(String),
     /// The user cancelled while the call was in flight. The guest sees `E_CANCELLED`.
     Cancelled,
+}
+
+/// How the app should hand a service reply back to the plugin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServiceAnswer {
+    /// The body is JSON and goes to the plugin as a value.
+    Json,
+    /// The body is an image. The plugin gets a handle it can name in an `image` widget, never the bytes.
+    Image,
+}
+
+/// One request a plugin sends through `service.request`. The plugin host has checked the
+/// `service.call:<service>` grant and the shape of every field before the app sees it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ServiceRequest {
+    /// The service name from the grant (`foto-index`).
+    pub service: String,
+    /// `GET`, `POST`, `PUT`, `PATCH` or `DELETE`.
+    pub method: String,
+    /// Path and query on the service, starting with `/`. Never a full address.
+    pub path: String,
+    /// JSON body, for methods that send one.
+    pub body: Option<Value>,
+    pub answer: ServiceAnswer,
+    /// The contribution of this plugin that gets the reply event, if the plugin named one.
+    pub reply_to: Option<String>,
+}
+
+/// The id of a request in flight. The app picks it and repeats it in the reply event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ServiceTicket(pub u64);
+
+/// How a request ended, as the app reports it back to the plugin.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ServiceOutcome {
+    /// The service answered with JSON (`ServiceAnswer::Json`). `status` is the HTTP status.
+    Json { status: u16, body: Value },
+    /// The service answered with an image (`ServiceAnswer::Image`). The app keeps the pixels under
+    /// the ticket; an `image` widget names it as `{"request": <ticket>}`.
+    Image { status: u16, width: u32, height: u32 },
+    /// The request never got an answer: no connection, a timeout, a body that was not JSON or not
+    /// an image. The message is for the user.
+    Failed(String),
+}
+
+impl ServiceOutcome {
+    /// The panel event the app sends to the `reply_to` contribution:
+    /// `{"event": "reply", "request": <ticket>, ...}`.
+    pub fn reply_event(&self, ticket: ServiceTicket) -> Value {
+        match self {
+            ServiceOutcome::Json { status, body } => json!({ "event": "reply", "request": ticket.0, "status": status, "body": body }),
+            ServiceOutcome::Image { status, width, height } => {
+                json!({ "event": "reply", "request": ticket.0, "status": status, "image": { "width": width, "height": height } })
+            }
+            ServiceOutcome::Failed(message) => json!({ "event": "reply", "request": ticket.0, "error": message }),
+        }
+    }
+}
+
+/// A service the plugin may call, as `service.list` reports it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServiceInfo {
+    pub service: String,
+    /// `ready`, `unchecked` (address or token changed and not verified yet) or `unavailable`.
+    pub state: String,
+    /// Why the service is not ready, for the plugin to show.
+    pub reason: Option<String>,
+}
+
+/// Why `service.request` was not sent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ServiceFailure {
+    /// The app has no service of that name. The guest sees `{"error": message}`.
+    Unknown(String),
+    /// The service is set up but cannot be reached or is not configured. The guest sees `{"error": message}`.
+    Unavailable(String),
+    /// Too many requests in flight for this plugin. The guest sees `E_LIMIT`.
+    Busy,
 }
 
 /// The app could not get entropy from the system. The message is for the log.
@@ -162,6 +240,14 @@ pub trait Services: MaybeSendSync {
     /// An app with no Craft Link returns [`LinkFailure::NotRunning`] with a message. The guest
     /// sees `{"error": message}`.
     fn link_call(&self, owner: &Owner, app: &str, method: &str, params: &Value, cancel: &AtomicBool) -> Result<Value, LinkFailure>;
+    /// Start `request` and return at once. The app keeps the address and the credentials of each
+    /// service; the plugin never sees them. It runs the request off the calling thread and, when
+    /// `request.reply_to` names a panel, later sends it [`ServiceOutcome::reply_event`]. An app with
+    /// no services returns [`ServiceFailure::Unknown`].
+    fn service_request(&self, owner: &Owner, request: ServiceRequest) -> Result<ServiceTicket, ServiceFailure>;
+    /// The services the app knows, with their state. The plugin host filters the list by the
+    /// plugin's `service.call:<name>` grants.
+    fn service_list(&self, owner: &Owner) -> Vec<ServiceInfo>;
     /// Make `session` reachable for host calls while `run` executes.
     ///
     /// The plugin host calls this around every guest call that runs inside a command body or a
