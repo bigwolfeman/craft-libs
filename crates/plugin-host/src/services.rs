@@ -18,6 +18,8 @@ use crate::engine::MaybeSendSync;
 pub struct HostInfo {
     pub app: String,
     pub version: String,
+    /// The language the app shows, as a BCP 47 tag (`en`, `cs`), so a plugin can show its own text in it.
+    pub language: String,
 }
 
 /// `host.log` severity.

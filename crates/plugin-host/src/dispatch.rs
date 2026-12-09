@@ -306,6 +306,7 @@ impl HostDispatcher {
             "abi": 1,
             "app": info.app,
             "version": info.version,
+            "language": info.language,
             "engine": format!("{:?}", self.ctx.engine).to_lowercase(),
             "plugin": { "id": &*self.ctx.owner.plugin_id, "generation": self.ctx.owner.generation },
             "ops": ops,

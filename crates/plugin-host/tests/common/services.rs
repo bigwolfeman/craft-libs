@@ -118,7 +118,7 @@ impl TestServices {
 
 impl Services for TestServices {
     fn host_info(&self) -> HostInfo {
-        HostInfo { app: "testapp".into(), version: "9.9".into() }
+        HostInfo { app: "testapp".into(), version: "9.9".into(), language: "en".into() }
     }
 
     fn log(&self, owner: &Owner, level: LogLevel, message: &str) {

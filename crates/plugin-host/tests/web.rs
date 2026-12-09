@@ -504,7 +504,7 @@ struct NullServices;
 
 impl Services for NullServices {
     fn host_info(&self) -> HostInfo {
-        HostInfo { app: "web-test".into(), version: "0".into() }
+        HostInfo { app: "web-test".into(), version: "0".into(), language: "en".into() }
     }
     fn log(&self, _owner: &Owner, _level: LogLevel, _message: &str) {}
     fn progress(&self, _owner: &Owner, _fraction: f64, _message: Option<&str>) {}

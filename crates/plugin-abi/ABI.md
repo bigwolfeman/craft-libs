@@ -58,7 +58,7 @@ Op numbers are stable. New ops are additive.
 | Op | Name | Permission |
 |---|---|---|
 | 0x0001 | `host.log` | none |
-| 0x0002 | `host.info` | none |
+| 0x0002 | `host.info` | none. Answers `{abi, app, version, language, engine, plugin, ops, ...}`; `language` is the app's UI language (BCP 47) |
 | 0x0003 | `host.cancelled` | none |
 | 0x0004 | `host.progress` | none |
 | 0x0010 | `cmd.list` | `commands.run` |
