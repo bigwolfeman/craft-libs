@@ -255,6 +255,7 @@ craft-preview-policy = { workspace = true, optional = true }
 craft-font-features = { workspace = true, optional = true }
 craft-command = { workspace = true, optional = true }
 craft-command-derive = { workspace = true, optional = true }
+craft-plugin-abi = { workspace = true, optional = true }
 
 [features]
 ui = [
@@ -838,6 +839,8 @@ plist = ["dep:craft-plist"]
 
 plotter = ["dep:craft-plotter"]
 plotter-serde = ["plotter", "craft-plotter/serde"]
+
+plugin-abi = ["dep:craft-plugin-abi"]
 
 png = ["dep:craft-png"]
 
