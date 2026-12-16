@@ -178,6 +178,7 @@ VectorCraft, TextureCraft and FilmCraft. The [Testkit origin tables](crates/test
 identify the source files, immutable revisions and which behavior or tests came
 from each. The source workspaces declare MIT OR Apache-2.0. Testkit locates
 external oracle executables at runtime.
+| `crates/tablet/src/xi.rs`, `crates/tablet/src/x11.rs` (adapted: reduced to pressure, events keyed by `sourceid`) | PhotoCraft contributors; TextureCraft contributors | [PhotoCraft `crates/tablet`](https://github.com/storytold/photocraft/tree/b609bc7d3c6bae486d80a21bfb32d25c990bd954/crates/tablet/src) at `b609bc7`, via [storytold/texturecraft#818](https://github.com/storytold/texturecraft/pull/818) | MIT OR Apache-2.0 |
 
 ## Binary Apple property lists
 
