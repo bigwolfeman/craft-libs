@@ -1933,6 +1933,7 @@ dependencies = [
  "craft-plotter",
  "craft-plugin-abi",
  "craft-plugin-host",
+ "craft-plugin-ui",
  "craft-png",
  "craft-ppt-binary",
  "craft-pptx",
@@ -4107,6 +4108,21 @@ dependencies = [
  "wat",
  "web-sys",
  "web-time",
+]
+
+[[package]]
+name = "craft-plugin-ui"
+version = "0.1.0"
+dependencies = [
+ "craft-host",
+ "craft-plugin-abi",
+ "craft-plugin-host",
+ "craft-ui",
+ "craft-window",
+ "egui",
+ "egui_kittest",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

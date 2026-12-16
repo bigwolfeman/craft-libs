@@ -261,6 +261,7 @@ craft-command = { workspace = true, optional = true }
 craft-command-derive = { workspace = true, optional = true }
 craft-plugin-abi = { workspace = true, optional = true }
 craft-plugin-host = { workspace = true, optional = true }
+craft-plugin-ui = { workspace = true, optional = true }
 
 [features]
 ui = [
@@ -855,6 +856,9 @@ plugin-host-legacy-v1 = ["plugin-host", "craft-plugin-host/legacy-v1"]
 plugin-host-link = ["plugin-host", "craft-plugin-host/link"]
 plugin-host-wasmi = ["plugin-host", "craft-plugin-host/wasmi"]
 plugin-host-wasmtime = ["plugin-host", "craft-plugin-host/wasmtime"]
+
+plugin-ui = ["dep:craft-plugin-ui"]
+plugin-ui-host = ["plugin-ui", "craft-plugin-ui/host"]
 
 png = ["dep:craft-png"]
 
