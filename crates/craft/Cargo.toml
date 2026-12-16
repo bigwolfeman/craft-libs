@@ -257,6 +257,9 @@ craft-command = { workspace = true, optional = true }
 craft-command-derive = { workspace = true, optional = true }
 craft-plugin-abi = { workspace = true, optional = true }
 craft-plugin-abi = { workspace = true, optional = true }
+craft-command = { workspace = true, optional = true }
+craft-command-derive = { workspace = true, optional = true }
+craft-plugin-abi = { workspace = true, optional = true }
 craft-plugin-host = { workspace = true, optional = true }
 
 [features]
@@ -848,6 +851,8 @@ plugin-host = ["dep:craft-plugin-host"]
 plugin-host-browser = ["plugin-host", "craft-plugin-host/browser"]
 plugin-host-deterministic = ["plugin-host", "craft-plugin-host/deterministic"]
 plugin-host-indirect-dispatch = ["plugin-host", "craft-plugin-host/indirect-dispatch"]
+plugin-host-legacy-v1 = ["plugin-host", "craft-plugin-host/legacy-v1"]
+plugin-host-link = ["plugin-host", "craft-plugin-host/link"]
 plugin-host-wasmi = ["plugin-host", "craft-plugin-host/wasmi"]
 plugin-host-wasmtime = ["plugin-host", "craft-plugin-host/wasmtime"]
 
