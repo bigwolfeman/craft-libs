@@ -256,10 +256,6 @@ craft-font-features = { workspace = true, optional = true }
 craft-command = { workspace = true, optional = true }
 craft-command-derive = { workspace = true, optional = true }
 craft-plugin-abi = { workspace = true, optional = true }
-craft-plugin-abi = { workspace = true, optional = true }
-craft-command = { workspace = true, optional = true }
-craft-command-derive = { workspace = true, optional = true }
-craft-plugin-abi = { workspace = true, optional = true }
 craft-plugin-host = { workspace = true, optional = true }
 craft-plugin-ui = { workspace = true, optional = true }
 
