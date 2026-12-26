@@ -201,8 +201,9 @@ impl fmt::Display for Violation {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PolicyReport {
     pub violations: Vec<Violation>,
-    /// Set when the exports carry a legacy prefix. The package then skips the export, manifest and
-    /// import checks, but still meets the size, memory count, table and function caps.
+    /// Set when the exports carry a legacy prefix and the host accepts that ABI. The package then
+    /// skips the export and manifest checks, but still meets the import rule (no imports), the
+    /// size, memory count, table and function caps and the feature allow list.
     pub legacy: Option<LegacyAbi>,
     /// Set when the manifest parsed and validated.
     pub manifest: Option<Manifest>,

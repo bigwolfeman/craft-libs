@@ -11,7 +11,7 @@
 ## Modules
 
 - `manifest`: the `craft.manifest` custom section. UTF-8 JSON, at most 256 KiB. The parser checks ids, contribution kinds, entry numbers and fields such as `budget`. A contribution kind this crate does not know stays in the manifest and is reported as partly supported. It never runs. The JSON Schema is `schemas/plugin-manifest.schema.json`, and `tests/schema.rs` checks that the Rust types and the schema agree.
-- `gate`: `check_package`, the install-time policy check. It rejects a package that is over 32 MiB, has no valid manifest, has other than one exported memory, goes over the memory cap, has more than 4 tables, a table with no declared maximum, or more than 10,000 functions, has a start function, imports anything but `craft_host.call`, exports with wrong signatures, or uses a feature outside the allow list. Legacy v1 modules (exports prefixed `ec_`, `pc_`, `vc_`) are loaded through a v1 shim. They skip the manifest, the memory maximum, the export checks, the import checks and the start function check. They keep the size and resource caps and the feature allow list. `HostPolicy` sets what the host offers.
+- `gate`: `check_package`, the install-time policy check. It rejects a package that is over 32 MiB, has no valid manifest, has other than one exported memory, goes over the memory cap, has more than 4 tables, a table with no declared maximum, or more than 10,000 functions, has a start function, imports anything but `craft_host.call`, exports with wrong signatures, or uses a feature outside the allow list. Legacy v1 modules (exports prefixed `ec_`, `pc_`, `vc_`) are opt-in per host: `HostPolicy::legacy` is empty by default and a host turns an ABI on with `with_legacy`. A host that does not accept the ABI gets `LegacyNotAllowed`. A legacy module skips the manifest, the memory maximum, the export checks and the start function check. It still gets the import rule (no imports at all), the size and resource caps and the feature allow list, whether the host accepts the ABI or not. `HostPolicy` sets what the host offers.
 - `permissions`: permission names (`commands.run`, `doc.read`, `link.call` and others), the default-deny grant type and the closed list of link methods a plugin may forward.
 - `ops`: host call numbers and status codes. The numbers are stable. New ops are additive.
 - `descriptor`: the `craft_process` descriptor for image and audio bands.
@@ -29,7 +29,7 @@ if !report.violations.is_empty() {
 }
 ```
 
-`PolicyReport` holds the parsed manifest, the legacy ABI if any, and every `Violation`. An empty violation list means the package passed.
+`PolicyReport` holds the parsed manifest, the legacy ABI if the host accepted one, and every `Violation`. An empty violation list means the package passed.
 
 ## Tests
 
