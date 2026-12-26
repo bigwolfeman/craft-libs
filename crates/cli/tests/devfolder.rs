@@ -172,15 +172,24 @@ fn watch_reloads_on_file_system_events_not_just_on_the_poll() {
     let (mut dev, host) = folder(dir.path());
     let stop = Arc::new(AtomicBool::new(false));
     let (tx, rx) = mpsc::channel();
+    let (ready_tx, ready_rx) = mpsc::channel();
     let stop_in_thread = Arc::clone(&stop);
     let handle = std::thread::spawn(move || {
-        dev.watch(&stop_in_thread, Duration::from_secs(60), |events| {
-            let _ = tx.send(events);
-        })
+        dev.watch_ready(
+            &stop_in_thread,
+            Duration::from_secs(60),
+            || {
+                let _ = ready_tx.send(());
+            },
+            |events| {
+                let _ = tx.send(events);
+            },
+        )
     });
 
-    // The first scan finds nothing. Then the developer saves version 1, and later version 2.
-    std::thread::sleep(Duration::from_millis(300));
+    // The first scan finds nothing. Then the developer saves version 1, and later version 2. The
+    // save waits for the watcher: registered, first scan done.
+    ready_rx.recv_timeout(Duration::from_secs(30)).expect("the watcher never became ready");
     write_at(&file, &plugin("dev.test.ver", '1'), 0);
     let events = rx.recv_timeout(Duration::from_secs(10)).expect("no reload event after the first save");
     assert!(matches!(events.as_slice(), [DevEvent::Loaded { installed, .. }] if installed.generation == 1), "{events:?}");

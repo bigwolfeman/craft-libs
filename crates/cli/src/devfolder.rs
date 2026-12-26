@@ -217,7 +217,15 @@ impl<T: DevTarget> DevFolder<T> {
 
     /// Scan now, then again on every file system event and every `poll`, until `stop` is set.
     /// `on_events` gets each non-empty batch.
-    pub fn watch(&mut self, stop: &AtomicBool, poll: Duration, mut on_events: impl FnMut(Vec<DevEvent>)) -> Result<()> {
+    pub fn watch(&mut self, stop: &AtomicBool, poll: Duration, on_events: impl FnMut(Vec<DevEvent>)) -> Result<()> {
+        self.watch_ready(stop, poll, || {}, on_events)
+    }
+
+    /// [`watch`](Self::watch), plus `ready`: called once, after the watcher is registered and the
+    /// first scan (and its `on_events` batch) is done. A file saved after `ready` runs cannot be
+    /// missed, so a caller waits for this signal instead of sleeping.
+    pub fn watch_ready(&mut self, stop: &AtomicBool, poll: Duration, ready: impl FnOnce(), mut on_events: impl FnMut(Vec<DevEvent>)) -> Result<()> {
+        let mut ready = Some(ready);
         let (tx, rx) = mpsc::channel();
         let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
             // The receiver is gone only when `watch` returned, so a failed send loses nothing.
@@ -229,6 +237,9 @@ impl<T: DevTarget> DevFolder<T> {
             let events = self.scan()?;
             if !events.is_empty() {
                 on_events(events);
+            }
+            if let Some(ready) = ready.take() {
+                ready();
             }
             if stop.load(Ordering::Relaxed) {
                 return Ok(());
