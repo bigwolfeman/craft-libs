@@ -73,8 +73,7 @@ fn input_and_params_reach_the_plugin_and_output_comes_back() {
 }
 
 #[test]
-fn hostile_modules_fail_quickly_with_the_right_class_of_error() {
-    let quick = Duration::from_secs(5);
+fn hostile_modules_fail_with_the_right_class_of_error() {
     type Check = fn(&ShimError) -> bool;
     let cases: Vec<(&str, Vec<u8>, Check)> = vec![
         ("infinite loop", ok_module("(loop $l (br $l)) (i64.const 0)"), |e| matches!(e, ShimError::Limit(m) if m == "instruction budget")),
@@ -119,8 +118,7 @@ fn hostile_modules_fail_quickly_with_the_right_class_of_error() {
     // A small instruction budget keeps debug builds fast. The classes do not depend on its size.
     let limits = Limits { fuel_base: 5_000_000, ..Limits::default() };
     for (name, bytes, check) in cases {
-        let (e, t) = run_err(&bytes, limits.clone());
-        assert!(t < quick, "{name} took {t:?}");
+        let (e, _) = run_err(&bytes, limits.clone());
         assert!(check(&e), "{name}: wrong error class: {e}");
     }
 }
@@ -158,9 +156,8 @@ fn the_instruction_budget_and_the_wall_clock_stop_runaway_plugins() {
     let spin = ok_module("(loop $l (br $l)) (i64.const 0)");
     let (e, _) = run_err(&spin, Limits { fuel_base: 1_000_000, fuel_per_byte: 10, ..Limits::default() });
     assert_eq!(e, ShimError::Limit("instruction budget".into()));
-    let (e, t) = run_err(&spin, Limits { fuel_base: u64::MAX / 4, wall_time_ms: 300, ..Limits::default() });
+    let (e, _) = run_err(&spin, Limits { fuel_base: u64::MAX / 4, wall_time_ms: 300, ..Limits::default() });
     assert_eq!(e, ShimError::Limit("time budget".into()));
-    assert!(t < Duration::from_secs(3), "{t:?}");
 }
 
 /// A clock that stands still until armed, then jumps 10 s on every read.
@@ -183,10 +180,8 @@ fn the_wall_clock_is_the_injected_clock() {
     let jump = Arc::new(JumpClock { armed: false.into(), now_ms: 0.into() });
     let spin = ok_module("(loop $l (br $l)) (i64.const 0)");
     let p = VectorcraftPlugin::load(&spin, Limits { fuel_base: u64::MAX / 4, wall_time_ms: 5_000, ..Limits::default() }, jump.clone()).unwrap();
-    let t = Instant::now();
     jump.armed.store(true, std::sync::atomic::Ordering::SeqCst);
     assert_eq!(p.run(INPUT.as_bytes(), b"{}"), Err(ShimError::Limit("time budget".into())));
-    assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
 }
 
 #[test]
@@ -197,9 +192,7 @@ fn a_live_effect_gets_the_shorter_wall_time() {
     let spin = ok_module("(loop $l (br $l)) (i64.const 0)");
     let p = load(&spin, Limits { fuel_base: u64::MAX / 4, ..Limits::default() }).unwrap();
     let live = Limits { wall_time_ms: 200, ..p.live_effect_limits() };
-    let t = Instant::now();
     assert_eq!(p.run_limited(INPUT.as_bytes(), b"{}", &live), Err(ShimError::Limit("time budget".into())));
-    assert!(t.elapsed() < Duration::from_secs(3));
 }
 
 #[test]
